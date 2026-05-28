@@ -13,14 +13,65 @@ export default function Reports() {
     api.analytics(period, dataType).then(setAnalytics);
   }, [period, dataType]);
 
-  function downloadCsv() {
+  function downloadReport() {
     const rows = analytics?.timeline || [];
-    const csv = ["Период,Доходы,Расходы,Разница", ...rows.map((row) => `${row.period},${row.income},${row.expense},${row.difference}`)].join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const categoryRows = analytics?.categories || [];
+    const periodNames = {
+      week: "Неделя",
+      month: "Месяц",
+      year: "Год",
+    };
+    const dataTypeNames = {
+      expense: "Расходы",
+      income: "Доходы",
+      both: "Доходы и расходы",
+    };
+    const formatReportDate = (value) => {
+      if (!value) return "";
+      return new Intl.DateTimeFormat("ru-RU").format(new Date(value));
+    };
+    const formatReportAmount = (value) =>
+      new Intl.NumberFormat("ru-RU", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(Number(value || 0));
+    const normalizeCellValue = (value) => {
+      const text = String(value ?? "");
+      return text.replace(/[\t\r\n]+/g, " ").trim();
+    };
+    const reportRows = [
+      ["Отчет FinFamily"],
+      ["Период", periodNames[period] || period],
+      ["Тип данных", dataTypeNames[dataType] || dataType],
+      ["Изменение расходов к прошлому периоду", `${analytics?.comparison || 0}%`],
+      [],
+      ["Детализация"],
+      ["Дата", "Доходы, руб.", "Расходы, руб.", "Разница, руб."],
+      ...rows.map((row) => [
+        formatReportDate(row.period),
+        formatReportAmount(row.income),
+        formatReportAmount(row.expense),
+        formatReportAmount(row.difference),
+      ]),
+      [],
+      ["Расходы по категориям"],
+      ["Категория", "Сумма, руб."],
+      ...categoryRows.map((row) => [row.category__name || "Без категории", formatReportAmount(row.total)]),
+    ];
+    const reportText = reportRows.map((row) => row.map(normalizeCellValue).join("\t")).join("\r\n");
+    const buffer = new Uint8Array(2 + reportText.length * 2);
+    buffer[0] = 0xff;
+    buffer[1] = 0xfe;
+    for (let index = 0; index < reportText.length; index += 1) {
+      const code = reportText.charCodeAt(index);
+      buffer[2 + index * 2] = code & 0xff;
+      buffer[3 + index * 2] = code >> 8;
+    }
+    const blob = new Blob([buffer], { type: "application/vnd.ms-excel;charset=utf-16le;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `finfamily-${period}.csv`;
+    link.download = `finfamily-${period}.xls`;
     link.click();
     URL.revokeObjectURL(url);
   }
@@ -38,7 +89,7 @@ export default function Reports() {
             <div className="eyebrow">Аналитика</div>
             <h1>Отчёты и визуализация</h1>
           </div>
-          <button className="ghost-btn" onClick={downloadCsv}>Скачать CSV</button>
+          <button className="ghost-btn" onClick={downloadReport}>Скачать Excel</button>
         </div>
 
         <div className="toolbar">
